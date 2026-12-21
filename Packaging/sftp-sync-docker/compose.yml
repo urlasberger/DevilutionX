@@ -1,0 +1,90 @@
+# Run from the repository root with docker compose -f Packaging/sftp-sync-docker/compose.yml.
+name: devilutionx-sftp
+x-runner: &runner
+  platform: linux/amd64
+  init: true
+  environment:
+    BUILD_JOBS: ${BUILD_JOBS:-4}
+  volumes:
+    - ../../:/checkout:ro
+    - ../../build-sftp-docker:/out
+services:
+  linux-quick:
+    <<: *runner
+    build:
+      context: ..
+      dockerfile: sftp-sync-docker/Dockerfile
+      target: linux
+    image: devilutionx-sftp-linux
+    command: ["linux-quick"]
+    volumes:
+      - ../../:/checkout:ro
+      - ../../build-sftp-docker:/out
+      - linux-cache:/build
+  linux-test:
+    <<: *runner
+    image: devilutionx-sftp-linux
+    build:
+      context: ..
+      dockerfile: sftp-sync-docker/Dockerfile
+      target: linux
+    command: ["linux-test"]
+    volumes:
+      - ../../:/checkout:ro
+      - ../../build-sftp-docker:/out
+      - linux-cache:/build
+  windows-x64:
+    <<: *runner
+    image: devilutionx-sftp-windows
+    build:
+      context: ..
+      dockerfile: sftp-sync-docker/Dockerfile
+      target: windows
+      args:
+        OPENSSL_VERSION: ${OPENSSL_VERSION:-3.5.9}
+        LIBSSH2_VERSION: ${LIBSSH2_VERSION:-1.11.1}
+        DEPENDENCY_JOBS: ${BUILD_JOBS:-4}
+    command: ["windows-x64"]
+    volumes:
+      - ../../:/checkout:ro
+      - ../../build-sftp-docker:/out
+      - windows-cache:/build
+  android-arm64:
+    <<: *runner
+    image: devilutionx-sftp-android
+    build:
+      context: ..
+      dockerfile: sftp-sync-docker/Dockerfile
+      target: android
+      args:
+        ACCEPT_ANDROID_SDK_LICENSES: ${ACCEPT_ANDROID_SDK_LICENSES:-no}
+        OPENSSL_VERSION: ${OPENSSL_VERSION:-3.5.9}
+        LIBSSH2_VERSION: ${LIBSSH2_VERSION:-1.11.1}
+        DEPENDENCY_JOBS: ${BUILD_JOBS:-4}
+    command: ["android-arm64"]
+    volumes:
+      - ../../:/checkout:ro
+      - ../../build-sftp-docker:/out
+      - android-cache:/build
+  android-arm32:
+    <<: *runner
+    image: devilutionx-sftp-android-arm32
+    build:
+      context: ..
+      dockerfile: sftp-sync-docker/Dockerfile
+      target: android-arm32
+      args:
+        ACCEPT_ANDROID_SDK_LICENSES: ${ACCEPT_ANDROID_SDK_LICENSES:-no}
+        OPENSSL_VERSION: ${OPENSSL_VERSION:-3.5.9}
+        LIBSSH2_VERSION: ${LIBSSH2_VERSION:-1.11.1}
+        DEPENDENCY_JOBS: ${BUILD_JOBS:-4}
+    command: ["android-arm32"]
+    # Share Gradle caches and the debug signing key with ARM64; run sequentially.
+    volumes:
+      - ../../:/checkout:ro
+      - ../../build-sftp-docker:/out
+      - android-cache:/build
+volumes:
+  linux-cache:
+  windows-cache:
+  android-cache:
