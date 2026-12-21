@@ -29,7 +29,7 @@ namespace fs = std::filesystem;
 fs::path SaveDirectory()
 {
 	const std::string &path = paths::PrefPath();
-	return path.empty() ? fs::path(".") : fs::u8path(path);
+	return path.empty() ? fs::path(".") : fs::path(std::u8string(path.begin(), path.end()));
 }
 
 fs::path StateDirectory()
@@ -84,11 +84,26 @@ struct State {
 	std::thread worker;
 	std::atomic<bool> cancel { false };
 	std::atomic<bool> done { true };
+	SyncProgress phase { SyncPhase::Connecting };
 	Files original;
+	std::optional<std::time_t> originalModified;
 	std::optional<Files> pending;
 	Result result { Status::NoChanges, {}, {} };
 	Status lastStatus = Status::NoChanges;
 	bool testOnly = false;
+	bool probeOnly = false;
+	bool captureConflict = false;
+	bool resolving = false;
+	struct ConflictDetails {
+		Files local;
+		Conflict server;
+		std::optional<std::time_t> localModified;
+	};
+	std::optional<ConflictDetails> conflict;
+	bool cleanupIncomplete = false;
+	bool lockReleaseIncomplete = false;
+	std::string lockIdentity;
+	std::string discoveredHostKey;
 	bool hasResult = false;
 	std::string endpoint;
 	std::string loadedEndpoint;
@@ -109,10 +124,22 @@ State &GetState()
 		Settings settings;
 		unsigned int port = 22;
 		if (in >> settings.enabled >> settings.autoDownload >> settings.autoUpload
-		    >> std::quoted(settings.host) >> port >> std::quoted(settings.username)
-		    >> std::quoted(settings.directory) >> std::quoted(settings.hostKey) >> std::quoted(settings.privateKey)
+		        >> std::quoted(settings.host) >> port >> std::quoted(settings.username)
+		        >> std::quoted(settings.directory) >> std::quoted(settings.hostKey) >> std::quoted(settings.privateKey)
 		    && port > 0 && port <= 65535) {
 			settings.port = static_cast<uint16_t>(port);
+			// Older settings files omit the retention field. Use the new
+			// default, but never prune based on a malformed explicit limit.
+			in >> std::ws;
+			if (!in.eof()) {
+				size_t limit = 0;
+				settings.serverGenerationLimit = 0;
+				if (in >> limit && ValidServerGenerationLimit(limit)) {
+					in >> std::ws;
+					if (in.eof())
+						settings.serverGenerationLimit = limit;
+				}
+			}
 			state.settings = std::move(settings);
 		}
 		state.loadedEndpoint = EndpointId(state.settings);
@@ -131,8 +158,15 @@ bool InTestMode()
 	return demo::IsRunning() || demo::IsRecording() || HeadlessMode;
 }
 
-std::string_view Message(Status status)
+std::string_view Message(Status status, bool cleanupIncomplete = false, bool lockReleaseIncomplete = false)
 {
+	if (lockReleaseIncomplete) {
+		if (status == Status::Success || status == Status::NoChanges)
+			return _("Saves synchronized, but the SFTP lock could not be released.");
+		return _("SFTP lock could not be released. Check the sync-lock directory on the server.");
+	}
+	if (cleanupIncomplete && (status == Status::Success || status == Status::NoChanges))
+		return _("Saves synchronized. Server backup cleanup could not be completed.");
 	switch (status) {
 	case Status::Success:
 		return _("Save synchronization successful.");
@@ -148,6 +182,8 @@ std::string_view Message(Status status)
 		return _("Unable to read or write local save synchronization data.");
 	case Status::ServerError:
 		return _("SFTP connection or transfer failed.");
+	case Status::HostKeyRequired:
+		return _("No trusted SSH host key. Test the connection to set it up.");
 	case Status::HostKeyMismatch:
 		return _("SSH host key does not match. Connection refused.");
 	case Status::AuthenticationFailed:
@@ -166,16 +202,20 @@ std::string_view Message(Status status)
 
 void ShowStatus(Status status)
 {
-	const std::string message(Message(status));
+	const auto &state = GetState();
+	const std::string message(Message(status, state.cleanupIncomplete, state.lockReleaseIncomplete));
 	UiSelOkDialog(_("Save synchronization").data(), message.c_str(), false);
 	UiInitList_clear();
 }
 
-bool Start(Files files, bool upload, bool download, bool testOnly)
+bool Start(Files files, bool upload, bool download, bool testOnly, bool captureConflict = false, std::optional<ConflictResolution> resolution = std::nullopt,
+    std::optional<std::string> recoverLock = std::nullopt)
 {
 	auto &state = GetState();
 	if (state.worker.joinable())
 		return false;
+	state.conflict.reset();
+	state.lockIdentity.clear();
 	if (RecoveryRequired(SaveDirectory()) && !testOnly) {
 		state.lastStatus = Status::RecoveryRequired;
 		state.hasResult = true;
@@ -188,12 +228,21 @@ bool Start(Files files, bool upload, bool download, bool testOnly)
 		return false;
 	}
 	state.original = std::move(files);
+	state.originalModified = captureConflict ? LatestLocalModification(SaveDirectory(), state.original) : std::nullopt;
 	state.testOnly = testOnly;
+	state.probeOnly = false;
+	state.captureConflict = captureConflict;
+	state.resolving = resolution.has_value();
+	state.discoveredHostKey.clear();
 	state.endpoint = EndpointId(state.settings);
 	state.cancel.store(false);
+	ReportPhase(&state.phase, SyncPhase::Connecting);
 	state.done.store(false);
-	state.worker = std::thread([&state, settings = state.settings, baseline = std::move(baseline), upload, download, testOnly] {
-		state.result = RunSftp(settings, state.original, baseline, upload, download, testOnly, state.cancel);
+	state.worker = std::thread([&state, settings = state.settings, baseline = std::move(baseline), upload, download, testOnly, resolution = std::move(resolution), recoverLock = std::move(recoverLock)] {
+		if (recoverLock)
+			state.result = { RecoverSftpLock(settings, *recoverLock, state.cancel, &state.phase), {}, {} };
+		else
+			state.result = RunSftp(settings, state.original, baseline, upload, download, testOnly, state.cancel, resolution, &state.phase);
 		state.done.store(true);
 	});
 	return true;
@@ -210,7 +259,7 @@ bool CaptureAndStart(bool upload, bool download, bool testOnly)
 		state.hasResult = true;
 		return false;
 	}
-	return Start(std::move(*files), upload, download, false);
+	return Start(std::move(*files), upload, download, false, true);
 }
 
 bool RecordSuccess()
@@ -227,27 +276,71 @@ void Finish()
 		return;
 	state.worker.join();
 	auto result = std::move(state.result);
-	if (state.cancel.load())
-		result = { Status::Cancelled, {}, {} };
+	if (state.cancel.load() && (result.download || !result.baseline))
+		result = { Status::Cancelled, {}, {}, false, result.lockReleaseIncomplete };
 	if (state.endpoint != EndpointId(state.settings))
 		result = { Status::Cancelled, {}, {} };
+	if (result.status != Status::Success)
+		state.discoveredHostKey.clear();
 	if (result.download) {
 		// Downloads are requested only from the main menu's modal dialog.
 		// Cancellation leaves files untouched even if the transfer completed.
-		result.status = Install(SaveDirectory(), state.original, *result.download, ValidateSave);
+		result.status = Install(SaveDirectory(), state.original, *result.download, ValidateSave, state.resolving);
 	}
 	if ((result.status == Status::Success || result.status == Status::NoChanges) && result.baseline) {
 		if (!WriteBaseline(BaselinePath(state.settings), *result.baseline) || !RecordSuccess())
 			result.status = Status::LocalError;
 	}
+	if (state.captureConflict && result.conflict && result.status == Status::Conflict && !result.lockReleaseIncomplete)
+		state.conflict = State::ConflictDetails { std::move(state.original), std::move(*result.conflict), state.originalModified };
 	state.original.clear();
 	state.lastStatus = result.status;
+	state.cleanupIncomplete = result.cleanupIncomplete;
+	state.lockReleaseIncomplete = result.lockReleaseIncomplete;
+	state.lockIdentity = std::move(result.lockIdentity);
 	state.hasResult = true;
 }
 
 int Progress()
 {
 	return GetState().done.load() ? 100 : 50;
+}
+
+std::string_view ProgressText()
+{
+	const auto &state = GetState();
+	if (state.cancel.load())
+		return _("Cancelling synchronization...");
+	if (state.done.load())
+		return _("Finishing synchronization...");
+	switch (state.phase.load(std::memory_order_relaxed)) {
+	case SyncPhase::Connecting:
+		return _("Connecting to SFTP server...");
+	case SyncPhase::TestingConnection:
+		return _("Testing SFTP connection...");
+	case SyncPhase::Checking:
+		return _("Checking for save updates...");
+	case SyncPhase::Downloading:
+		return _("Downloading saves...");
+	case SyncPhase::Uploading:
+		return _("Uploading saves...");
+	case SyncPhase::Verifying:
+		return _("Verifying save data...");
+	case SyncPhase::CleaningBackups:
+		return _("Cleaning up server backups...");
+	case SyncPhase::RecoveringLock:
+		return _("Recovering sync lock...");
+	case SyncPhase::Finishing:
+		return _("Finishing synchronization...");
+	}
+	return _("Synchronizing saves...");
+}
+
+void RequestCancellation()
+{
+	auto &state = GetState();
+	if (!state.done.load())
+		state.cancel.store(true);
 }
 
 bool Wait()
@@ -257,20 +350,100 @@ bool Wait()
 		return true;
 	if (!state.done.load()) {
 		UiInitList_clear();
+		// A cancel request must still let the worker finish releasing its
+		// remote lock before the user can leave or start another sync.
+		UiProgressDialog(Progress, RequestCancellation, ProgressText);
 	}
-	if (!state.done.load() && !UiProgressDialog(Progress)) {
-		state.cancel.store(true);
-		state.lastStatus = Status::Cancelled;
-		state.hasResult = true;
-		return false;
-	}
+	const bool cancelled = state.cancel.load();
 	Finish();
-	return true;
+	return !cancelled;
 }
 
 bool IsFailure(Status status)
 {
 	return status != Status::Success && status != Status::NoChanges && status != Status::Pending;
+}
+
+bool ResolveLocked(bool upload, bool download)
+{
+	auto &state = GetState();
+	while (state.lastStatus == Status::Locked && !state.lockIdentity.empty()) {
+		const auto choice = UiLockedChoice();
+		if (choice == LockChoice::Cancel)
+			return false;
+		if (choice == LockChoice::Recover) {
+			// Use the exact lock identity seen during the failed attempt.
+			// Recovery itself never installs or publishes save files.
+			const std::string identity = state.lockIdentity;
+			if (!Start({}, false, false, false, false, std::nullopt, identity))
+				return true;
+			if (!Wait())
+				return false;
+			if (state.lastStatus != Status::Success && state.lastStatus != Status::Locked)
+				return true;
+		}
+		// If the lock changed meanwhile, the recovery operation leaves it
+		// alone. Retry normally and show a fresh dialog if still locked.
+		if (!CaptureAndStart(upload, download, false))
+			return true;
+		if (!Wait())
+			return false;
+	}
+	return true;
+}
+
+std::string FormatTimestamp(std::optional<std::time_t> timestamp, std::string_view fallback)
+{
+	if (!timestamp)
+		return std::string(fallback);
+	std::tm time {};
+#ifdef _WIN32
+	if (localtime_s(&time, &*timestamp) != 0)
+		return std::string(fallback);
+#else
+	if (localtime_r(&*timestamp, &time) == nullptr)
+		return std::string(fallback);
+#endif
+	std::ostringstream out;
+	out << std::put_time(&time, "%Y-%m-%d %H:%M");
+	return out.str();
+}
+
+void ResolveConflict()
+{
+	auto &state = GetState();
+	if (!state.conflict) {
+		ShowStatus(state.lastStatus);
+		return;
+	}
+	auto details = std::move(*state.conflict);
+	state.conflict.reset();
+	const auto localTimestamp = FormatTimestamp(details.localModified, _("Time unknown"));
+	const auto choice = details.server.generation.empty()
+	    ? (UiConfirmServerRestore(localTimestamp) ? ConflictChoice::RestoreServer : ConflictChoice::Cancel)
+	    : UiConflictChoice(localTimestamp, FormatTimestamp(details.server.modified, _("Time unknown")));
+	if (choice == ConflictChoice::Cancel)
+		return;
+	// Recheck the local set before backing up or publishing; the remote
+	// generation will be checked again under a fresh exclusive server lock.
+	auto current = ReadGameSaves();
+	if (!current || *current != details.local) {
+		ShowStatus(Status::Conflict);
+		return;
+	}
+	// A server choice archives both verified sets within Install instead,
+	// after the generation recheck, so one choice creates only one backup.
+	if (choice == ConflictChoice::KeepLocal && !BackupConflict(SaveDirectory(), details.local, details.server.remote)) {
+		state.lastStatus = Status::LocalError;
+		ShowStatus(state.lastStatus);
+		return;
+	}
+	// An existing conflicting server set is backed up as described above.
+	// Restoring a missing server does not overwrite local or remote saves.
+	const ConflictResolution resolution { std::move(details.server.generation), choice };
+	if (Start(std::move(*current), true, true, false, false, resolution) && !Wait())
+		return;
+	ShowStatus(state.lastStatus);
 }
 
 } // namespace
@@ -287,7 +460,10 @@ bool SaveSettings()
 	std::ostringstream out;
 	out << settings.enabled << ' ' << settings.autoDownload << ' ' << settings.autoUpload << '\n'
 	    << std::quoted(settings.host) << ' ' << settings.port << ' ' << std::quoted(settings.username) << '\n'
-	    << std::quoted(settings.directory) << '\n' << std::quoted(settings.hostKey) << '\n' << std::quoted(settings.privateKey) << '\n';
+	    << std::quoted(settings.directory) << '\n'
+	    << std::quoted(settings.hostKey) << '\n'
+	    << std::quoted(settings.privateKey) << '\n'
+	    << settings.serverGenerationLimit << '\n';
 	return WriteStateFile(StateDirectory() / "settings", out.str());
 }
 
@@ -316,12 +492,14 @@ std::string_view StatusText()
 {
 	const auto &state = GetState();
 	if (state.worker.joinable() && !state.done.load())
-		return _("Synchronizing saves...");
+		return ProgressText();
 	if (!state.hasResult)
 		return _("Not synchronized in this session");
+	if (state.probeOnly && state.lastStatus == Status::Success)
+		return _("SSH host key retrieved.");
 	if (state.testOnly && state.lastStatus == Status::Success)
 		return _("SFTP connection successful.");
-	return Message(state.lastStatus);
+	return Message(state.lastStatus, state.cleanupIncomplete, state.lockReleaseIncomplete);
 }
 
 std::string LastSuccessfulSync()
@@ -330,17 +508,7 @@ std::string LastSuccessfulSync()
 	std::time_t timestamp;
 	if (!(in >> timestamp))
 		return std::string(_("Never"));
-	std::tm time {};
-#ifdef _WIN32
-	if (localtime_s(&time, &timestamp) != 0)
-		return std::string(_("Never"));
-#else
-	if (localtime_r(&timestamp, &time) == nullptr)
-		return std::string(_("Never"));
-#endif
-	std::ostringstream out;
-	out << std::put_time(&time, "%Y-%m-%d %H:%M");
-	return out.str();
+	return FormatTimestamp(timestamp, _("Never"));
 }
 
 bool BeforeCharacterSelection()
@@ -359,7 +527,11 @@ bool BeforeCharacterSelection()
 	state.pending.reset();
 	if (CaptureAndStart(state.settings.autoUpload, state.settings.autoDownload, false))
 		Wait();
-	if (IsFailure(state.lastStatus) && state.lastStatus != Status::Cancelled)
+	if (!ResolveLocked(state.settings.autoUpload, state.settings.autoDownload))
+		return !RecoveryRequired(SaveDirectory());
+	if (state.lastStatus == Status::Conflict)
+		ResolveConflict();
+	else if (IsFailure(state.lastStatus) && state.lastStatus != Status::Cancelled)
 		ShowStatus(state.lastStatus);
 	return !RecoveryRequired(SaveDirectory());
 }
@@ -381,6 +553,8 @@ void OnSaveCompleted(uint64_t errorsBefore)
 	// Keep at most one waiting immutable set, replacing it with newer saves.
 	auto files = ReadGameSaves();
 	if (!files) {
+		// Do not queue an earlier capture after a newer save failed validation.
+		state.pending.reset();
 		state.lastStatus = Status::LocalError;
 		state.hasResult = true;
 		return;
@@ -402,19 +576,32 @@ void Poll()
 	}
 }
 
-void FlushBeforeExit()
+bool NeedsExitFlush()
 {
 	if (InTestMode())
+		return false;
+	auto &state = GetState();
+	return state.worker.joinable()
+	    || (state.settings.enabled && (state.pending.has_value() || (state.hasResult && (IsFailure(state.lastStatus) || state.lastStatus == Status::Pending || state.cleanupIncomplete || state.lockReleaseIncomplete))));
+}
+
+void FlushBeforeExit()
+{
+	if (!NeedsExitFlush())
 		return;
 	auto &state = GetState();
-	if (!state.settings.enabled)
+	if (!Wait()) {
+		if (state.lockReleaseIncomplete)
+			ShowStatus(state.lastStatus);
 		return;
-	if (!Wait())
-		return;
+	}
 	Poll();
-	if (!Wait())
+	if (!Wait()) {
+		if (state.lockReleaseIncomplete)
+			ShowStatus(state.lastStatus);
 		return;
-	if (IsFailure(state.lastStatus) || state.lastStatus == Status::Pending)
+	}
+	if (IsFailure(state.lastStatus) || state.lastStatus == Status::Pending || state.cleanupIncomplete || state.lockReleaseIncomplete)
 		ShowStatus(state.lastStatus);
 }
 
@@ -427,6 +614,35 @@ void PrepareSettings()
 	GetState().pending.reset();
 }
 
+std::optional<std::string> DiscoverHostKey()
+{
+	auto &state = GetState();
+	if (!Wait())
+		return std::nullopt;
+	state.pending.reset();
+	state.original.clear();
+	state.testOnly = false;
+	state.probeOnly = true;
+	state.endpoint = EndpointId(state.settings);
+	state.discoveredHostKey.clear();
+	state.cancel.store(false);
+	ReportPhase(&state.phase, SyncPhase::Connecting);
+	state.done.store(false);
+	state.worker = std::thread([&state, host = state.settings.host, port = state.settings.port] {
+		auto probe = ProbeHostKey(host, port, state.cancel);
+		state.discoveredHostKey = std::move(probe.fingerprint);
+		state.result = { probe.status, {}, {} };
+		state.done.store(true);
+	});
+	if (!Wait())
+		return std::nullopt;
+	if (state.lastStatus != Status::Success) {
+		ShowStatus(state.lastStatus);
+		return std::nullopt;
+	}
+	return std::move(state.discoveredHostKey);
+}
+
 void RunManual(bool testOnly)
 {
 	auto &state = GetState();
@@ -435,8 +651,12 @@ void RunManual(bool testOnly)
 	state.pending.reset();
 	if (CaptureAndStart(true, true, testOnly) && !Wait())
 		return;
+	if (!testOnly && !ResolveLocked(true, true))
+		return;
 	if (testOnly && state.lastStatus == Status::Success)
 		UiSelOkDialog(_("Save synchronization").data(), _("SFTP connection successful.").data(), false);
+	else if (!testOnly && state.lastStatus == Status::Conflict)
+		ResolveConflict();
 	else
 		ShowStatus(state.lastStatus);
 }

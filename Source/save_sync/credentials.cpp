@@ -5,6 +5,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+
 #include <wincred.h>
 #elif defined(__ANDROID__) && !defined(TERMUX)
 #include <jni.h>

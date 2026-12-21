@@ -95,7 +95,6 @@
 #include "panels/spell_book.hpp"
 #include "panels/spell_list.hpp"
 #include "pfile.h"
-#include "save_sync/service.hpp"
 #include "plrmsg.h"
 #include "qol/chatlog.h"
 #include "qol/floatingnumbers.h"
@@ -106,6 +105,7 @@
 #include "qol/xpbar.h"
 #include "quick_messages.hpp"
 #include "restrict.h"
+#include "save_sync/service.hpp"
 #include "stores.h"
 #include "storm/storm_net.hpp"
 #include "storm/storm_svid.h"
@@ -2787,6 +2787,10 @@ bool StartGame(bool bNewGame, bool bSinglePlayer)
 
 		if (!NetInit(bSinglePlayer)) {
 			gbRunGameResult = true;
+#ifdef DEVILUTIONX_SFTP_SYNC
+			// A character may have been created before cancelling selection.
+			save_sync::FlushBeforeExit();
+#endif
 			break;
 		}
 
@@ -2816,6 +2820,18 @@ bool StartGame(bool bNewGame, bool bSinglePlayer)
 		// initialize main menu resources.
 		if (gbRunGameResult)
 			UiInitialize();
+#ifdef DEVILUTIONX_SFTP_SYNC
+		// Direct in-game quit does not go through the main menu's exit
+		// action. Drain the last completed save while SDL and UI assets
+		// are still available, including NOEXIT platforms returning to menu.
+		if (save_sync::NeedsExitFlush()) {
+			if (!gbRunGameResult)
+				UiInitialize();
+			save_sync::FlushBeforeExit();
+			if (!gbRunGameResult)
+				UiDestroy();
+		}
+#endif
 		if (ReturnToMainMenu)
 			return true;
 	} while (gbRunGameResult);

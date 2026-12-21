@@ -12429,3 +12429,167 @@ msgstr "Zugangsdaten konnten nicht sicher gespeichert werden. Sie gelten nur fü
 #: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
 msgid "On"
 msgstr "An"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "No trusted SSH host key. Test the connection to set it up."
+msgstr "Kein vertrauenswürdiger SSH-Hostschlüssel. Teste die Verbindung zur Einrichtung."
+
+#: Source/save_sync/service.cpp
+msgid "SSH host key retrieved."
+msgstr "SSH-Hostschlüssel abgerufen."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Trust server host key?"
+msgstr "SSH-Hostschlüssel vertrauen?"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "First connection: the server's identity is not verified. An attacker could impersonate it. Compare the fingerprint with a trusted source, or accept this risk."
+msgstr "Erste Verbindung: Die Serveridentität ist nicht überprüft. Ein Angreifer könnte den Server vortäuschen. Vergleiche den Fingerabdruck mit einer vertrauenswürdigen Quelle oder akzeptiere das Risiko."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Trust this host key"
+msgstr "Diesem Hostschlüssel vertrauen"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Retrieve server host key"
+msgstr "Hostschlüssel abrufen"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Host key saved. Enter your password and test the connection."
+msgstr "Hostschlüssel gespeichert. Gib dein Passwort ein und teste die Verbindung."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Invalid SSH host key fingerprint."
+msgstr "Ungültiger SSH-Hostschlüssel-Fingerabdruck."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Show trusted host key"
+msgstr "Hostschlüssel anzeigen"
+
+#: Source/save_sync/service.cpp
+msgid "Saves synchronized. Server backup cleanup could not be completed."
+msgstr "Spielstände synchronisiert. Alte Server-Sicherungen konnten nicht vollständig bereinigt werden."
+
+#: Source/save_sync/service.cpp
+msgid "Saves synchronized, but the SFTP lock could not be released."
+msgstr "Spielstände synchronisiert, aber die SFTP-Sperre konnte nicht aufgehoben werden."
+
+#: Source/save_sync/service.cpp
+msgid "SFTP lock could not be released. Check the sync-lock directory on the server."
+msgstr "SFTP-Sperre konnte nicht aufgehoben werden. Prüfe den Ordner sync-lock auf dem Server."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Save conflict"
+msgstr "Spielstandkonflikt"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Local: last modified"
+msgstr "Lokal: letzte Änderung"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Server: snapshot time"
+msgstr "Server: Snapshot-Zeit"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Choose the entire save set, including the shared stash. Both sets are backed up first. Files absent from the chosen set will no longer be active."
+msgstr "Wähle den gesamten Spielstandsatz einschließlich gemeinsamer Truhe. Beide Sätze werden zuerst gesichert. Dateien, die im gewählten Satz fehlen, sind danach nicht mehr aktiv."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Keep local version"
+msgstr "Lokale Version behalten"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Use server version"
+msgstr "Serverversion übernehmen"
+
+#: Source/save_sync/service.cpp
+msgid "Time unknown"
+msgstr "Zeit unbekannt"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Synchronization locked"
+msgstr "Synchronisation gesperrt"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Game closed unexpectedly, or another device is syncing. Only release if DevilutionX is closed on all other devices."
+msgstr "Spiel abrupt beendet oder ein anderes Gerät synchronisiert. Nur aufheben, wenn DevilutionX auf allen anderen Geräten geschlossen ist."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Retry synchronization"
+msgstr "Erneut versuchen"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Release lock"
+msgstr "Sperre aufheben"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Server generations to keep"
+msgstr "Server-Generationen behalten"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Unlimited"
+msgstr "Unbegrenzt"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Generations (0 = unlimited)"
+msgstr "Generationen (0 = unbegrenzt)"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Enter 2 to 100 generations, or 0 to keep all."
+msgstr "Gib 2 bis 100 Generationen oder 0 für unbegrenzte Aufbewahrung ein."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Older server backups will be removed after successful synchronization."
+msgstr "Ältere Server-Sicherungen werden nach einer erfolgreichen Synchronisation entfernt."
+
+#: Source/save_sync/service.cpp
+msgid "Connecting to SFTP server..."
+msgstr "Serververbindung..."
+
+#: Source/save_sync/service.cpp
+msgid "Testing SFTP connection..."
+msgstr "Verbindung testen..."
+
+#: Source/save_sync/service.cpp
+msgid "Checking for save updates..."
+msgstr "Auf Änderungen prüfen..."
+
+#: Source/save_sync/service.cpp
+msgid "Downloading saves..."
+msgstr "Spielstände herunterladen..."
+
+#: Source/save_sync/service.cpp
+msgid "Uploading saves..."
+msgstr "Spielstände hochladen..."
+
+#: Source/save_sync/service.cpp
+msgid "Verifying save data..."
+msgstr "Spielstände prüfen..."
+
+#: Source/save_sync/service.cpp
+msgid "Cleaning up server backups..."
+msgstr "Sicherungen bereinigen..."
+
+#: Source/save_sync/service.cpp
+msgid "Recovering sync lock..."
+msgstr "Sperre aufheben..."
+
+#: Source/save_sync/service.cpp
+msgid "Finishing synchronization..."
+msgstr "Synchronisation abschließen..."
+
+#: Source/save_sync/service.cpp
+msgid "Cancelling synchronization..."
+msgstr "Abbruch läuft..."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "No server saves found"
+msgstr "Keine Spielstände auf dem Server"
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Upload all local saves, including the shared stash? Only continue on the device with your latest saves."
+msgstr "Alle lokalen Spielstände einschließlich der gemeinsamen Truhe hochladen? Fahre nur auf dem Gerät mit deinen aktuellsten Spielständen fort."
+
+#: Source/save_sync/settings_ui.cpp
+msgid "Upload local saves"
+msgstr "Lokale Spielstände hochladen"

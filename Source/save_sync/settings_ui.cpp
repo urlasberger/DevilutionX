@@ -11,6 +11,7 @@
 #include "DiabloUI/scrollbar.h"
 #include "DiabloUI/selok.h"
 #include "DiabloUI/ui_item.h"
+#include "engine/render/text_render.hpp"
 #include "save_sync/credentials.hpp"
 #include "utils/language.h"
 #include "utils/sdl_compat.h"
@@ -29,8 +30,10 @@ enum class Action {
 	Key,
 	Directory,
 	HostKey,
+	DiscoverKey,
 	Download,
 	Upload,
+	Retention,
 	Test,
 	Sync,
 	Last,
@@ -113,6 +116,74 @@ std::optional<std::string> Edit(std::string_view title, std::string_view current
 	return result;
 }
 
+bool ConfirmHostKey(std::string_view fingerprint)
+{
+	const auto &settings = GetSettings();
+	const std::string endpoint = WordWrapString(StrCat(settings.host, ":", std::to_string(settings.port)), 580, GameFont12);
+	const std::string display = DisplayHostKey(fingerprint);
+	const std::string warning = WordWrapString(_("First connection: the server's identity is not verified. An attacker could impersonate it. Compare the fingerprint with a trusted source, or accept this risk."), 570, GameFont12);
+	std::vector<std::unique_ptr<UiListItem>> rows;
+	std::vector<std::unique_ptr<UiItemBase>> items;
+	UiLoadBlackBackground();
+	UiAddBackground(&items);
+	UiAddLogo(&items);
+	const auto pos = GetUIRectangle().position;
+	const auto centered = UiFlags::AlignCenter | UiFlags::ColorUiSilver;
+	items.push_back(std::make_unique<UiArtText>(_("Trust server host key?").data(), MakeSdlRect(pos.x + 24, pos.y + 160, 592, 35),
+	    centered | UiFlags::FontSize24));
+	items.push_back(std::make_unique<UiArtText>(endpoint.c_str(), MakeSdlRect(pos.x + 24, pos.y + 205, 592, 52),
+	    centered | UiFlags::FontSize12));
+	items.push_back(std::make_unique<UiArtText>(display.c_str(), MakeSdlRect(pos.x + 24, pos.y + 265, 592, 35),
+	    centered | UiFlags::FontSize12));
+	items.push_back(std::make_unique<UiArtText>(warning.c_str(), MakeSdlRect(pos.x + 35, pos.y + 310, 570, 65),
+	    centered | UiFlags::FontSize12));
+	// Cancel is the initial selection. Escape and closing this dialog never trust a key.
+	rows.push_back(std::make_unique<UiListItem>(_("Cancel"), 0));
+	rows.push_back(std::make_unique<UiListItem>(_("Trust this host key"), 1));
+	items.push_back(std::make_unique<UiList>(rows, 2, pos.x + 120, pos.y + 386, 400, 30, UiFlags::FontSize24 | UiFlags::ColorUiGold | UiFlags::AlignCenter));
+	finished = false;
+	accepted = false;
+	UiInitList(nullptr, Selected, Escaped, items, false);
+	while (!finished) {
+		UiClearScreen();
+		UiPollAndRender();
+	}
+	CleanUi();
+	return accepted && rows[selection]->m_value == 1;
+}
+
+// Do not replace an existing pin with one retrieved from the network. A
+// changed key must be verified independently and edited deliberately.
+bool EnsureHostKey()
+{
+	auto &settings = GetSettings();
+	if (!settings.hostKey.empty())
+		return true;
+	auto fingerprint = DiscoverHostKey();
+	if (!fingerprint || !ConfirmHostKey(*fingerprint))
+		return false;
+	settings.hostKey = std::move(*fingerprint);
+	if (!SaveSettings()) {
+		settings.hostKey.clear();
+		Message(_("Unable to read or write local save synchronization data."));
+		return false;
+	}
+	// The password is bound to the complete endpoint, including this pin.
+	ReloadPassword();
+	return true;
+}
+
+bool EditPassword()
+{
+	if (auto value = Edit(_("Password / key passphrase"), {}, 512, true)) {
+		if (!SavePassword(*value))
+			Message(_("Credential not saved securely. It is available for this session only."));
+		std::fill(value->begin(), value->end(), '\0');
+		return true;
+	}
+	return false;
+}
+
 std::string SettingRow(std::string_view name, std::string_view value)
 {
 	// Long paths and fingerprints are editable in the separate input screen.
@@ -130,6 +201,98 @@ std::string_view OnOff(bool value)
 
 } // namespace
 
+ConflictChoice UiConflictChoice(std::string_view localTimestamp, std::string_view serverTimestamp)
+{
+	const std::string localTime(localTimestamp);
+	const std::string serverTime(serverTimestamp);
+	const std::string warning = WordWrapString(_("Choose the entire save set, including the shared stash. Both sets are backed up first. Files absent from the chosen set will no longer be active."), 570, GameFont12);
+	std::vector<std::unique_ptr<UiListItem>> rows;
+	std::vector<std::unique_ptr<UiItemBase>> items;
+	UiLoadBlackBackground();
+	UiAddBackground(&items);
+	UiAddLogo(&items);
+	const auto pos = GetUIRectangle().position;
+	const auto centered = UiFlags::AlignCenter | UiFlags::ColorUiSilver;
+	items.push_back(std::make_unique<UiArtText>(_("Save conflict").data(), MakeSdlRect(pos.x + 24, pos.y + 160, 592, 35), centered | UiFlags::FontSize24));
+	items.push_back(std::make_unique<UiArtText>(_("Local: last modified").data(), MakeSdlRect(pos.x + 24, pos.y + 200, 288, 25), centered | UiFlags::FontSize12));
+	items.push_back(std::make_unique<UiArtText>(_("Server: snapshot time").data(), MakeSdlRect(pos.x + 328, pos.y + 200, 288, 25), centered | UiFlags::FontSize12));
+	items.push_back(std::make_unique<UiArtText>(localTime.c_str(), MakeSdlRect(pos.x + 24, pos.y + 229, 288, 35), centered | UiFlags::FontSize24));
+	items.push_back(std::make_unique<UiArtText>(serverTime.c_str(), MakeSdlRect(pos.x + 328, pos.y + 229, 288, 35), centered | UiFlags::FontSize24));
+	items.push_back(std::make_unique<UiArtText>(warning.c_str(), MakeSdlRect(pos.x + 35, pos.y + 271, 570, 62), centered | UiFlags::FontSize12));
+	// Cancel is the initial focus. No resolution on escape or window close.
+	rows.push_back(std::make_unique<UiListItem>(_("Cancel"), static_cast<int>(ConflictChoice::Cancel)));
+	rows.push_back(std::make_unique<UiListItem>(_("Keep local version"), static_cast<int>(ConflictChoice::KeepLocal)));
+	rows.push_back(std::make_unique<UiListItem>(_("Use server version"), static_cast<int>(ConflictChoice::KeepServer)));
+	items.push_back(std::make_unique<UiList>(rows, 3, pos.x + 35, pos.y + 339, 570, 34, UiFlags::FontSize24 | UiFlags::ColorUiGold | UiFlags::AlignCenter));
+	finished = false;
+	accepted = false;
+	UiInitList(nullptr, Selected, Escaped, items, false);
+	while (!finished) {
+		UiClearScreen();
+		UiPollAndRender();
+	}
+	CleanUi();
+	return accepted ? static_cast<ConflictChoice>(rows[selection]->m_value) : ConflictChoice::Cancel;
+}
+
+bool UiConfirmServerRestore(std::string_view localTimestamp)
+{
+	const std::string localTime(localTimestamp);
+	const std::string warning = WordWrapString(_("Upload all local saves, including the shared stash? Only continue on the device with your latest saves."), 570, GameFont12);
+	std::vector<std::unique_ptr<UiListItem>> rows;
+	std::vector<std::unique_ptr<UiItemBase>> items;
+	UiLoadBlackBackground();
+	UiAddBackground(&items);
+	UiAddLogo(&items);
+	const auto pos = GetUIRectangle().position;
+	const auto centered = UiFlags::AlignCenter | UiFlags::ColorUiSilver;
+	items.push_back(std::make_unique<UiArtText>(_("No server saves found").data(), MakeSdlRect(pos.x + 24, pos.y + 160, 592, 35), centered | UiFlags::FontSize24));
+	items.push_back(std::make_unique<UiArtText>(_("Local: last modified").data(), MakeSdlRect(pos.x + 24, pos.y + 205, 592, 25), centered | UiFlags::FontSize12));
+	items.push_back(std::make_unique<UiArtText>(localTime.c_str(), MakeSdlRect(pos.x + 24, pos.y + 234, 592, 35), centered | UiFlags::FontSize24));
+	items.push_back(std::make_unique<UiArtText>(warning.c_str(), MakeSdlRect(pos.x + 35, pos.y + 275, 570, 62), centered | UiFlags::FontSize12));
+	// Only a deliberate selection may repopulate the server.
+	rows.push_back(std::make_unique<UiListItem>(_("Cancel"), 0));
+	rows.push_back(std::make_unique<UiListItem>(_("Upload local saves"), 1));
+	items.push_back(std::make_unique<UiList>(rows, 2, pos.x + 35, pos.y + 350, 570, 34, UiFlags::FontSize24 | UiFlags::ColorUiGold | UiFlags::AlignCenter));
+	finished = false;
+	accepted = false;
+	UiInitList(nullptr, Selected, Escaped, items, false);
+	while (!finished) {
+		UiClearScreen();
+		UiPollAndRender();
+	}
+	CleanUi();
+	return accepted && rows[selection]->m_value == 1;
+}
+
+LockChoice UiLockedChoice()
+{
+	const std::string warning = WordWrapString(_("Game closed unexpectedly, or another device is syncing. Only release if DevilutionX is closed on all other devices."), 540, GameFont24);
+	std::vector<std::unique_ptr<UiListItem>> rows;
+	std::vector<std::unique_ptr<UiItemBase>> items;
+	UiLoadBlackBackground();
+	UiAddBackground(&items);
+	UiAddLogo(&items);
+	const auto pos = GetUIRectangle().position;
+	const auto centered = UiFlags::AlignCenter | UiFlags::ColorUiSilver;
+	items.push_back(std::make_unique<UiArtText>(_("Synchronization locked").data(), MakeSdlRect(pos.x + 24, pos.y + 160, 592, 35), centered | UiFlags::FontSize24));
+	items.push_back(std::make_unique<UiArtText>(warning.c_str(), MakeSdlRect(pos.x + 50, pos.y + 208, 540, 122), centered | UiFlags::FontSize24));
+	// Retrying is harmless and is the initial focus. Escape cancels.
+	rows.push_back(std::make_unique<UiListItem>(_("Retry synchronization"), static_cast<int>(LockChoice::Retry)));
+	rows.push_back(std::make_unique<UiListItem>(_("Release lock"), static_cast<int>(LockChoice::Recover)));
+	rows.push_back(std::make_unique<UiListItem>(_("Cancel"), static_cast<int>(LockChoice::Cancel)));
+	items.push_back(std::make_unique<UiList>(rows, 3, pos.x + 35, pos.y + 339, 570, 34, UiFlags::FontSize24 | UiFlags::ColorUiGold | UiFlags::AlignCenter));
+	finished = false;
+	accepted = false;
+	UiInitList(nullptr, Selected, Escaped, items, false);
+	while (!finished) {
+		UiClearScreen();
+		UiPollAndRender();
+	}
+	CleanUi();
+	return accepted ? static_cast<LockChoice>(rows[selection]->m_value) : LockChoice::Cancel;
+}
+
 void UiSettings()
 {
 	PrepareSettings();
@@ -146,12 +309,14 @@ void UiSettings()
 		add(Action::Host, SettingRow(_("SFTP server"), settings.host));
 		add(Action::Port, SettingRow(_("Port"), std::to_string(settings.port)));
 		add(Action::Username, SettingRow(_("Username"), settings.username));
+		add(Action::Directory, SettingRow(_("Server directory"), settings.directory));
+		add(Action::DiscoverKey, std::string(settings.hostKey.empty() ? _("Retrieve server host key") : _("Show trusted host key")));
+		add(Action::HostKey, SettingRow(_("Trusted host key (SHA-256)"), settings.hostKey.empty() ? _("Not set") : _("Set")));
 		add(Action::Password, SettingRow(_("Password / key passphrase"), settings.password.empty() ? _("Not set") : _("Set")));
 		add(Action::Key, SettingRow(_("SSH private key file"), settings.privateKey.empty() ? _("Not set") : _("Set")));
-		add(Action::Directory, SettingRow(_("Server directory"), settings.directory));
-		add(Action::HostKey, SettingRow(_("Trusted host key (SHA-256)"), settings.hostKey.empty() ? _("Not set") : _("Set")));
 		add(Action::Download, SettingRow(_("Automatically download"), OnOff(settings.autoDownload)));
 		add(Action::Upload, SettingRow(_("Automatically upload"), OnOff(settings.autoUpload)));
+		add(Action::Retention, SettingRow(_("Server generations to keep"), settings.serverGenerationLimit == 0 ? std::string(_("Unlimited")) : std::to_string(settings.serverGenerationLimit)));
 		add(Action::Test, std::string(_("Test connection")));
 		add(Action::Sync, std::string(_("Synchronize now")));
 		add(Action::Last, std::string(_("Last successful synchronization")));
@@ -190,28 +355,32 @@ void UiSettings()
 		case Action::Enable:
 			settings.enabled = !settings.enabled;
 			break;
-		case Action::Host:
+		case Action::Host: {
+			const auto oldHost = settings.host;
 			editField(settings.host, _("SFTP server"), 255);
+			if (oldHost != settings.host)
+				settings.hostKey.clear();
 			break;
+		}
 		case Action::Port:
 			if (auto value = Edit(_("Port"), std::to_string(settings.port), 5)) {
 				unsigned int port;
 				const auto parsed = std::from_chars(value->data(), value->data() + value->size(), port);
-				if (parsed.ec == std::errc {} && parsed.ptr == value->data() + value->size() && port > 0 && port <= 65535)
+				if (parsed.ec == std::errc {} && parsed.ptr == value->data() + value->size() && port > 0 && port <= 65535) {
+					if (settings.port != port)
+						settings.hostKey.clear();
 					settings.port = static_cast<uint16_t>(port);
-				else
+				} else {
 					Message(_("Invalid SFTP port."));
+				}
 			}
 			break;
 		case Action::Username:
 			editField(settings.username, _("Username"), 255);
 			break;
 		case Action::Password:
-			if (auto value = Edit(_("Password / key passphrase"), {}, 512, true)) {
-				if (!SavePassword(*value))
-					Message(_("Credential not saved securely. It is available for this session only."));
-				std::fill(value->begin(), value->end(), '\0');
-			}
+			if (EnsureHostKey())
+				EditPassword();
 			break;
 		case Action::Key:
 			editField(settings.privateKey, _("SSH private key file"), 1024);
@@ -219,8 +388,24 @@ void UiSettings()
 		case Action::Directory:
 			editField(settings.directory, _("Server directory"), 1024);
 			break;
+		case Action::DiscoverKey:
+			if (settings.hostKey.empty()) {
+				if (EnsureHostKey())
+					Message(_("Host key saved. Enter your password and test the connection."));
+			} else {
+				Message(DisplayHostKey(settings.hostKey));
+			}
+			break;
 		case Action::HostKey:
-			editField(settings.hostKey, _("Trusted host key (SHA-256)"), 64);
+			if (auto value = Edit(_("Trusted host key (SHA-256)"), DisplayHostKey(settings.hostKey), 64)) {
+				if (value->empty()) {
+					settings.hostKey.clear();
+				} else if (auto normalized = NormalizeHostKey(*value)) {
+					settings.hostKey = std::move(*normalized);
+				} else {
+					Message(_("Invalid SSH host key fingerprint."));
+				}
+			}
 			break;
 		case Action::Download:
 			settings.autoDownload = !settings.autoDownload;
@@ -228,11 +413,29 @@ void UiSettings()
 		case Action::Upload:
 			settings.autoUpload = !settings.autoUpload;
 			break;
+		case Action::Retention:
+			if (auto value = Edit(_("Generations (0 = unlimited)"), std::to_string(settings.serverGenerationLimit), 3)) {
+				size_t limit = 0;
+				const auto parsed = std::from_chars(value->data(), value->data() + value->size(), limit);
+				if (parsed.ec == std::errc {} && parsed.ptr == value->data() + value->size() && ValidServerGenerationLimit(limit)) {
+					const bool reducesHistory = limit != 0 && (settings.serverGenerationLimit == 0 || limit < settings.serverGenerationLimit);
+					settings.serverGenerationLimit = limit;
+					if (reducesHistory)
+						Message(_("Older server backups will be removed after successful synchronization."));
+				} else {
+					Message(_("Enter 2 to 100 generations, or 0 to keep all."));
+				}
+			}
+			break;
 		case Action::Test:
-			RunManual(true);
+			if (EnsureHostKey() && (!settings.password.empty() || !settings.privateKey.empty() || EditPassword()))
+				RunManual(true);
 			break;
 		case Action::Sync:
-			RunManual(false);
+			if (settings.hostKey.empty())
+				Message(_("No trusted SSH host key. Test the connection to set it up."));
+			else
+				RunManual(false);
 			break;
 		case Action::Last:
 			Message(LastSuccessfulSync());
@@ -244,7 +447,7 @@ void UiSettings()
 		default:
 			break;
 		}
-		if (static_cast<Action>(rows[focus]->m_value) <= Action::Upload) {
+		if (static_cast<Action>(rows[focus]->m_value) <= Action::Retention) {
 			ReloadPassword();
 			if (!SaveSettings())
 				Message(_("Unable to read or write local save synchronization data."));

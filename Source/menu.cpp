@@ -68,12 +68,8 @@ bool InitMenu(_selhero_selections type)
 		return true;
 
 	success = StartGame(type != SELHERO_CONTINUE, type != SELHERO_CONNECT);
-	if (success) {
-#ifdef DEVILUTIONX_SFTP_SYNC
-		save_sync::FlushBeforeExit();
-#endif
+	if (success)
 		RefreshMusic();
-	}
 
 	return success;
 }

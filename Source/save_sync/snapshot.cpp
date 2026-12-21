@@ -5,6 +5,7 @@
 #include <chrono>
 #include <fstream>
 #include <system_error>
+#include <utility>
 
 #include <picosha2.h>
 
@@ -25,6 +26,9 @@ namespace fs = std::filesystem;
 constexpr std::string_view Header = "DVL-SFTP-SNAPSHOT-1\n";
 constexpr std::string_view GenerationPrefix = "snapshot-";
 constexpr size_t GenerationDigits = 16;
+constexpr size_t LocalBackupLimit = 3;
+constexpr std::string_view LocalBackupHeader = "DVL-SFTP-LOCAL-BACKUP-1\n";
+constexpr const char *LocalBackupMarker = ".complete";
 
 bool HexHash(std::string_view text)
 {
@@ -60,6 +64,40 @@ std::optional<uint64_t> GenerationNumber(std::string_view name)
 	if (!ParseNumber(name.substr(GenerationPrefix.size(), GenerationDigits), number) || number == 0)
 		return std::nullopt;
 	return number;
+}
+
+bool VerifySnapshot(Backend &backend, const std::string &name)
+{
+	std::string bytes;
+	return GenerationNumber(name) && backend.Read(name, bytes)
+	    && Hash(bytes) == std::string_view(name).substr(name.size() - 64)
+	    && DecodeSnapshot(bytes).has_value();
+}
+
+// Called only after a successfully committed upload or verified identical
+// local/server sets, while still holding the writer lock. The newest two
+// generations must be verified before any deletion. Unknown, malformed,
+// unreadable or corrupt files are never removed.
+bool PruneHistory(Backend &backend, const std::map<uint64_t, std::string> &generations,
+    size_t limit, std::string_view alreadyVerified, std::string_view published, SyncProgress *progress)
+{
+	if (!ValidServerGenerationLimit(limit))
+		return false;
+	if (limit == 0 || generations.size() <= limit)
+		return true;
+
+	ReportPhase(progress, SyncPhase::CleaningBackups);
+	auto recent = generations.rbegin();
+	for (size_t i = 0; i < 2; ++i, ++recent) {
+		if (recent->second != alreadyVerified && recent->second != published && !VerifySnapshot(backend, recent->second))
+			return false;
+	}
+	size_t toRemove = generations.size() - limit;
+	for (auto oldest = generations.begin(); toRemove != 0; ++oldest, --toRemove) {
+		if (!VerifySnapshot(backend, oldest->second) || !backend.RemoveSnapshot(oldest->second))
+			return false;
+	}
+	return true;
 }
 
 bool ContainsAll(const Hashes &files, const Hashes &previous)
@@ -142,11 +180,14 @@ bool Exists(const fs::path &path)
 	return fs::exists(state) || (ec && ec != std::errc::no_such_file_or_directory);
 }
 
+bool PlainPath(const fs::path &path, fs::file_type type);
+
 std::optional<fs::path> NewBackupDirectory(const fs::path &directory)
 {
 	const auto state = directory / ".sftp-sync";
 	const auto root = state / "backups";
-	if (!EnsureDirectory(state) || !EnsureDirectory(root))
+	if (!EnsureDirectory(state) || !PlainPath(state, fs::file_type::directory)
+	    || !EnsureDirectory(root) || !PlainPath(root, fs::file_type::directory))
 		return std::nullopt;
 	const auto timestamp = std::chrono::system_clock::now().time_since_epoch().count();
 	for (int i = 0; i < 100; ++i) {
@@ -158,6 +199,163 @@ std::optional<fs::path> NewBackupDirectory(const fs::path &directory)
 			return std::nullopt;
 	}
 	return std::nullopt;
+}
+
+bool PlainPath(const fs::path &path, fs::file_type type)
+{
+	std::error_code ec;
+	if (fs::symlink_status(path, ec).type() != type || ec)
+		return false;
+#ifdef _WIN32
+	// Do not traverse or remove Windows junctions or other reparse points.
+	const auto attributes = GetFileAttributesW(path.c_str());
+	if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+		return false;
+#endif
+	return true;
+}
+
+bool WriteBackupSet(const fs::path &path, const Files &files)
+{
+	if (!EnsureDirectory(path) || !PlainPath(path, fs::file_type::directory))
+		return false;
+	for (const auto &[name, data] : files) {
+		std::string verify;
+		if (!IsSaveName(name) || !WriteFile(path / name, data) || !ReadFile(path / name, MaxFileSize, verify) || verify != data)
+			return false;
+	}
+	return SyncPath(path, true);
+}
+
+std::string BackupManifest(const Hashes &local, const std::optional<Hashes> &server)
+{
+	std::string manifest(LocalBackupHeader);
+	for (const auto &[name, hash] : local)
+		manifest += name + " " + hash + "\n";
+	if (server) {
+		manifest += "server/\n";
+		for (const auto &[name, hash] : *server)
+			manifest += "server/" + name + " " + hash + "\n";
+	}
+	return manifest;
+}
+
+bool SealBackup(const fs::path &backup, const Files &local, const Files *server = nullptr)
+{
+	// Mark a backup as managed only after every archived file was verified.
+	const auto manifest = BackupManifest(FileHashes(local), server == nullptr ? std::nullopt : std::optional<Hashes>(FileHashes(*server)));
+	return WriteFile(backup / LocalBackupMarker, manifest) && SyncPath(backup, true)
+	    && SyncPath(backup.parent_path(), true) && SyncPath(backup.parent_path().parent_path(), true);
+}
+
+using BackupId = std::pair<uint64_t, unsigned>;
+
+std::optional<BackupId> ParseBackupId(std::string_view name)
+{
+	const auto separator = name.find('-');
+	BackupId id;
+	if (separator == std::string_view::npos || !ParseNumber(name.substr(0, separator), id.first)
+	    || !ParseNumber(name.substr(separator + 1), id.second) || id.second >= 100)
+		return std::nullopt;
+	return id;
+}
+
+struct ManagedBackup {
+	BackupId id;
+	fs::path path;
+	std::vector<fs::path> files;
+	bool hasServer = false;
+};
+
+bool ReadBackupSet(const fs::path &path, Hashes &hashes, std::vector<fs::path> &files, std::optional<Hashes> *server = nullptr)
+{
+	if (!PlainPath(path, fs::file_type::directory))
+		return false;
+	std::error_code ec;
+	for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
+		const auto entry = it->path();
+		const auto utf8 = entry.filename().u8string();
+		const std::string name(utf8.begin(), utf8.end());
+		if (server != nullptr && name == LocalBackupMarker)
+			continue;
+		if (server != nullptr && name == "server") {
+			server->emplace();
+			if (!ReadBackupSet(entry, **server, files))
+				return false;
+			continue;
+		}
+		std::string data;
+		if (!IsSaveName(name) || !PlainPath(entry, fs::file_type::regular) || !ReadFile(entry, MaxFileSize, data))
+			return false;
+		hashes.emplace(name, Hash(data));
+		files.push_back(entry);
+	}
+	return !ec;
+}
+
+std::optional<ManagedBackup> VerifyManagedBackup(const fs::path &path)
+{
+	const auto utf8 = path.filename().u8string();
+	const auto id = ParseBackupId(std::string(utf8.begin(), utf8.end()));
+	std::string manifest;
+	if (!id || !PlainPath(path, fs::file_type::directory) || !PlainPath(path / LocalBackupMarker, fs::file_type::regular)
+	    || !ReadFile(path / LocalBackupMarker, 128 * 1024, manifest) || !manifest.starts_with(LocalBackupHeader))
+		return std::nullopt;
+	ManagedBackup backup { *id, path, {}, false };
+	Hashes hashes;
+	std::optional<Hashes> server;
+	if (!ReadBackupSet(path, hashes, backup.files, &server) || manifest != BackupManifest(hashes, server))
+		return std::nullopt;
+	backup.hasServer = server.has_value();
+	return backup;
+}
+
+void PruneLocalBackups(const fs::path &directory, const fs::path &newest)
+{
+	// Never clean up during recovery. Unmarked legacy backups, partial
+	// backups, manually modified backups and unknown files are not managed.
+	const auto state = directory / ".sftp-sync";
+	const auto root = state / "backups";
+	if (RecoveryRequired(directory) || !PlainPath(state, fs::file_type::directory) || !PlainPath(root, fs::file_type::directory))
+		return;
+	std::error_code ec;
+	std::vector<fs::path> candidates;
+	for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+		if (PlainPath(it->path(), fs::file_type::directory) && PlainPath(it->path() / LocalBackupMarker, fs::file_type::regular))
+			candidates.push_back(it->path());
+	}
+	if (ec || candidates.size() <= LocalBackupLimit)
+		return;
+	std::vector<ManagedBackup> backups;
+	for (const auto &candidate : candidates) {
+		if (auto backup = VerifyManagedBackup(candidate))
+			backups.push_back(std::move(*backup));
+	}
+	if (backups.size() <= LocalBackupLimit)
+		return;
+	std::sort(backups.begin(), backups.end(), [](const ManagedBackup &a, const ManagedBackup &b) { return a.id < b.id; });
+	const auto current = std::find_if(backups.begin(), backups.end(), [&](const ManagedBackup &backup) { return backup.path == newest; });
+	if (current == backups.end())
+		return;
+	// Always keep the freshly verified backup even if the device clock moved backwards.
+	std::rotate(current, current + 1, backups.end());
+	for (size_t i = 0; i < backups.size() - LocalBackupLimit; ++i) {
+		const auto &backup = backups[i];
+		if (RecoveryRequired(directory) || !PlainPath(backup.path, fs::file_type::directory)
+		    || (backup.hasServer && !PlainPath(backup.path / "server", fs::file_type::directory)))
+			return;
+		// Remove only the specific files verified above. Never recurse and
+		// never remove a directory containing additional, unknown content.
+		for (const auto &file : backup.files) {
+			if (!PlainPath(file, fs::file_type::regular) || !fs::remove(file, ec) || ec)
+				return;
+		}
+		if (backup.hasServer && (!fs::remove(backup.path / "server", ec) || ec))
+			return;
+		if (!fs::remove(backup.path / LocalBackupMarker, ec) || ec || !fs::remove(backup.path, ec) || ec)
+			return;
+	}
+	SyncPath(root, true);
 }
 
 } // namespace
@@ -268,8 +466,42 @@ std::optional<Files> ReadLocal(const fs::path &directory)
 	return files;
 }
 
-Result Synchronize(Backend &backend, const Files &local, const std::optional<Baseline> &baseline, bool upload, bool download)
+bool IsSnapshotName(std::string_view name)
 {
+	return GenerationNumber(name).has_value();
+}
+
+std::optional<std::time_t> LatestLocalModification(const fs::path &directory, const Files &files)
+{
+	std::optional<fs::file_time_type> latest;
+	for (const auto &[name, data] : files) {
+		std::error_code ec;
+		if (!IsSaveName(name))
+			return std::nullopt;
+		const auto modified = fs::last_write_time(directory / name, ec);
+		if (ec)
+			return std::nullopt;
+		if (!latest || modified > *latest)
+			latest = modified;
+	}
+	if (!latest)
+		return std::nullopt;
+	// Filesystem and system clocks may have different epochs. Convert using
+	// their current offset at second precision for portability (including NDK).
+	using namespace std::chrono;
+	const auto fileSeconds = duration_cast<seconds>(latest->time_since_epoch());
+	const auto fileNow = duration_cast<seconds>(fs::file_time_type::clock::now().time_since_epoch());
+	const auto systemNow = duration_cast<seconds>(system_clock::now().time_since_epoch());
+	const auto timestamp = (systemNow + (fileSeconds - fileNow)).count();
+	if (!std::in_range<std::time_t>(timestamp))
+		return std::nullopt;
+	return static_cast<std::time_t>(timestamp);
+}
+
+Result Synchronize(Backend &backend, const Files &local, const std::optional<Baseline> &baseline, bool upload, bool download,
+    size_t serverGenerationLimit, const std::optional<ConflictResolution> &resolution, SyncProgress *progress)
+{
+	ReportPhase(progress, SyncPhase::Checking);
 	const Status lock = backend.Lock();
 	if (lock != Status::Success)
 		return { lock, {}, {} };
@@ -293,47 +525,109 @@ Result Synchronize(Backend &backend, const Files &local, const std::optional<Bas
 			}
 		}
 
+		const auto localHashes = FileHashes(local);
+		// A baseline is written only after verifying a complete generation.
+		// Its filename contains the snapshot SHA-256 and is immutable. If the
+		// server still lists exactly that generation, reuse the confirmed
+		// hashes instead of downloading the whole collection again. Always
+		// fetch real bytes before replacing local saves or resolving conflicts.
+		const bool knownRemote = !resolution && baseline && baseline->generation == latest
+		    && (!latest.empty() || baseline->hashes.empty()) && ContainsAll(localHashes, baseline->hashes);
 		Files remote;
-		if (!latest.empty()) {
+		Hashes remoteHashes;
+		std::string_view verifiedLatest;
+		std::optional<std::time_t> remoteModified;
+		if (knownRemote) {
+			if (!latest.empty()) {
+				std::optional<size_t> expectedSize;
+				if (localHashes == baseline->hashes) {
+					// The exact wire size includes the header, file names,
+					// decimal lengths, hashes, separators and payload bytes.
+					expectedSize = Header.size();
+					for (const auto &[name, data] : local)
+						*expectedSize += name.size() + std::to_string(data.size()).size() + 67 + data.size();
+				}
+				if (!backend.SnapshotAvailable(latest, expectedSize))
+					return { Status::IntegrityError, {}, {} };
+			}
+			remoteHashes = baseline->hashes;
+		} else if (!latest.empty()) {
+			ReportPhase(progress, SyncPhase::Downloading);
 			std::string bytes;
-			if (!backend.Read(latest, bytes))
+			if (!backend.Read(latest, bytes, &remoteModified))
 				return { Status::ServerError, {}, {} };
+			ReportPhase(progress, SyncPhase::Verifying);
 			if (Hash(bytes) != latest.substr(latest.size() - 64))
 				return { Status::IntegrityError, {}, {} };
 			auto decoded = DecodeSnapshot(bytes);
 			if (!decoded)
 				return { Status::IntegrityError, {}, {} };
 			remote = std::move(*decoded);
+			remoteHashes = FileHashes(remote);
+			verifiedLatest = latest;
 		}
 
-		const auto localHashes = FileHashes(local);
-		const auto remoteHashes = FileHashes(remote);
-		if (baseline) {
-			const auto previousGeneration = GenerationNumber(baseline->generation);
-			if ((!baseline->generation.empty() && (!previousGeneration || *previousGeneration > generation
-			                                           || (*previousGeneration == generation && baseline->generation != latest)))
-			    || !ContainsAll(localHashes, baseline->hashes) || !ContainsAll(remoteHashes, baseline->hashes))
+		const auto previousGeneration = baseline ? GenerationNumber(baseline->generation) : std::nullopt;
+		const bool missingServer = latest.empty() && previousGeneration.has_value() && !local.empty();
+		const auto conflict = [&]() -> Result {
+			// A previously synchronized but now empty server can be restored
+			// explicitly from a nonempty local collection; never automatically.
+			if (missingServer)
+				return { Status::Conflict, {}, {}, false, false, Conflict { {}, {} } };
+			// Otherwise interactive replacement requires both complete sets.
+			if (latest.empty() || local.empty() || remote.empty())
 				return { Status::Conflict, {}, {} };
+			return { Status::Conflict, {}, {}, false, false, Conflict { latest, std::move(remote), remoteModified } };
+		};
+		if (resolution) {
+			if (resolution->choice == ConflictChoice::RestoreServer) {
+				// Never apply this choice to a server that has been repopulated
+				// since the dialog was shown. Retain the local generation floor
+				// so devices that knew this generation can sync normally again.
+				if (!missingServer || !resolution->expectedGeneration.empty())
+					return conflict();
+				if (!upload)
+					return { Status::ConfigurationError, {}, {} };
+				generation = *previousGeneration;
+			} else {
+				// The choice is bound to the exact verified server generation.
+				// Another client's intervening upload requires a new decision.
+				if (latest != resolution->expectedGeneration || latest.empty() || local.empty() || remote.empty())
+					return conflict();
+				if (resolution->choice == ConflictChoice::KeepServer)
+					return download ? Result { Status::Success, std::move(remote), Baseline { latest, remoteHashes } } : Result { Status::ConfigurationError, {}, {} };
+				if (resolution->choice != ConflictChoice::KeepLocal || !upload)
+					return { Status::ConfigurationError, {}, {} };
+			}
+		} else if (baseline) {
+			if ((!baseline->generation.empty() && (!previousGeneration || *previousGeneration > generation || (*previousGeneration == generation && baseline->generation != latest)))
+			    || !ContainsAll(localHashes, baseline->hashes) || !ContainsAll(remoteHashes, baseline->hashes))
+				return conflict();
 		}
-		if (localHashes == remoteHashes)
-			return { Status::NoChanges, {}, Baseline { latest, localHashes } };
+		if (localHashes == remoteHashes) {
+			// A read-only client must never delete server backups. An identical
+			// upload-enabled sync can finish cleanup after a previous failure.
+			const bool cleanupIncomplete = !resolution && upload && !PruneHistory(backend, seen, serverGenerationLimit, verifiedLatest, {}, progress);
+			return { Status::NoChanges, {}, Baseline { latest, localHashes }, cleanupIncomplete };
+		}
 
 		const bool localChanged = baseline ? localHashes != baseline->hashes : !local.empty();
 		const bool remoteChanged = baseline ? remoteHashes != baseline->hashes : !remote.empty();
 		// Treat the entire collection as one unit. Independent slot changes can
 		// still be related by stash transfers; do not silently merge them.
-		if (localChanged && remoteChanged)
-			return { Status::Conflict, {}, {} };
-		if (remoteChanged) {
+		if (!resolution && localChanged && remoteChanged)
+			return conflict();
+		if (!resolution && remoteChanged) {
 			if (!download)
 				return { Status::Pending, {}, {} };
 			return { Status::Success, std::move(remote), Baseline { latest, remoteHashes } };
 		}
 		if (!upload)
 			return { Status::Pending, {}, {} };
-		if (!ContainsAll(localHashes, remoteHashes))
-			return { Status::Conflict, {}, {} };
+		if (!resolution && !ContainsAll(localHashes, remoteHashes))
+			return conflict();
 
+		ReportPhase(progress, SyncPhase::Uploading);
 		auto bytes = EncodeSnapshot(local);
 		if (!bytes || generation >= 9999999999999999ULL)
 			return { Status::LocalError, {}, {} };
@@ -342,11 +636,18 @@ Result Synchronize(Backend &backend, const Files &local, const std::optional<Bas
 		const std::string next = std::string(GenerationPrefix) + digits + "-" + Hash(*bytes);
 		if (!backend.Publish(next, *bytes))
 			return { Status::ServerError, {}, {} };
-		return { Status::Success, {}, Baseline { next, localHashes } };
+		seen.emplace(generation + 1, next);
+		// Publish verified the temporary payload and atomically renamed it,
+		// then checked its type and size at the final path. Do not fetch it
+		// a second time. Pruning still verifies any other retained/expired
+		// generation that has not already been read during this sync.
+		// Never prune server history as part of an explicit conflict resolution.
+		const bool cleanupIncomplete = !resolution && !PruneHistory(backend, seen, serverGenerationLimit, verifiedLatest, next, progress);
+		return { Status::Success, {}, Baseline { next, localHashes }, cleanupIncomplete };
 	}();
 
-	if (!backend.Unlock() && (result.status == Status::Success || result.status == Status::NoChanges))
-		return { Status::Locked, {}, {} };
+	ReportPhase(progress, SyncPhase::Finishing);
+	result.lockReleaseIncomplete = !backend.Unlock();
 	return result;
 }
 
@@ -403,22 +704,36 @@ bool RecoveryRequired(const fs::path &directory)
 	return Exists(directory / ".sftp-sync" / "transaction");
 }
 
-Status Install(const fs::path &directory, const Files &original, const Files &download, SaveValidator validate)
+bool BackupConflict(const fs::path &directory, const Files &local, const Files &remote)
+{
+	if (RecoveryRequired(directory))
+		return false;
+	const auto backup = NewBackupDirectory(directory);
+	if (!backup)
+		return false;
+	if (!WriteBackupSet(*backup, local) || !WriteBackupSet(*backup / "server", remote) || !SealBackup(*backup, local, &remote))
+		return false;
+	PruneLocalBackups(directory, *backup);
+	return true;
+}
+
+Status Install(const fs::path &directory, const Files &original, const Files &download, SaveValidator validate, bool allowRemoval)
 {
 	if (RecoveryRequired(directory))
 		return Status::RecoveryRequired;
 	const auto current = ReadLocal(directory);
 	if (!current || *current != original)
 		return Status::Conflict;
-	if (!ContainsAll(FileHashes(download), FileHashes(original)))
+	if (!allowRemoval && !ContainsAll(FileHashes(download), FileHashes(original)))
 		return Status::Conflict;
 	const auto backup = NewBackupDirectory(directory);
 	if (!backup)
 		return Status::LocalError;
-	for (const auto &[name, data] : original) {
-		if (!WriteFile(*backup / name, data))
-			return Status::LocalError;
-	}
+	if (!WriteBackupSet(*backup, original))
+		return Status::LocalError;
+	// An explicit server choice archives both sets in a single backup event.
+	if (allowRemoval && !WriteBackupSet(*backup / "server", download))
+		return Status::LocalError;
 	const auto incoming = *backup / "incoming";
 	if (!EnsureDirectory(incoming))
 		return Status::LocalError;
@@ -435,6 +750,8 @@ Status Install(const fs::path &directory, const Files &original, const Files &do
 	const auto beforeInstall = ReadLocal(directory);
 	if (!beforeInstall || *beforeInstall != original)
 		return Status::Conflict;
+	if (!SealBackup(*backup, original, allowRemoval ? &download : nullptr))
+		return Status::LocalError;
 	const auto transaction = directory / ".sftp-sync" / "transaction";
 	std::error_code ec;
 	if (!fs::create_directory(transaction, ec))
@@ -448,12 +765,21 @@ Status Install(const fs::path &directory, const Files &original, const Files &do
 		if (!Replace(incoming / name, directory / name))
 			return Status::RecoveryRequired;
 	}
+	// Only the explicitly selected server set may omit local files. The
+	// complete original set is already backed up and recovery is journaled.
+	if (allowRemoval) {
+		for (const auto &[name, data] : original) {
+			if (!download.contains(name) && (!IsSaveName(name) || !fs::remove(directory / name, ec) || ec))
+				return Status::RecoveryRequired;
+		}
+	}
 	if (!SyncPath(directory, true) || !SyncPath(incoming, true))
 		return Status::RecoveryRequired;
 	fs::remove(transaction / "backup.txt", ec);
 	if (ec || !fs::remove(transaction, ec) || !SyncPath(transaction.parent_path(), true))
 		return Status::RecoveryRequired;
-	fs::remove(incoming, ec);
+	if (fs::remove(incoming, ec) && !ec)
+		PruneLocalBackups(directory, *backup);
 	return Status::Success;
 }
 
