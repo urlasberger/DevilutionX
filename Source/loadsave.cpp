@@ -35,6 +35,7 @@
 #include "monsters/validation.hpp"
 #include "mpq/mpq_common.hpp"
 #include "pfile.h"
+#include "save_sync/service.hpp"
 #include "plrmsg.h"
 #include "qol/stash.h"
 #include "stores.h"
@@ -2964,8 +2965,14 @@ void SaveGameData(SaveWriter &saveWriter)
 void SaveGame()
 {
 	gbValidSaveFile = true;
+#ifdef DEVILUTIONX_SFTP_SYNC
+	const auto syncErrors = SaveWriter::ErrorCount();
+#endif
 	pfile_write_hero(/*writeGameData=*/true);
 	sfile_write_stash();
+#ifdef DEVILUTIONX_SFTP_SYNC
+	save_sync::OnSaveCompleted(syncErrors);
+#endif
 }
 
 void SaveLevel(SaveWriter &saveWriter)

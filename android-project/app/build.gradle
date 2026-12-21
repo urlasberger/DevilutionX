@@ -20,7 +20,14 @@ android {
 		externalNativeBuild {
 			cmake {
 				arguments "-DANDROID_STL=c++_static"
-				abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+				if (project.hasProperty("SFTP_SYNC")) {
+					arguments "-DDEVILUTIONX_SFTP_SYNC=ON", "-DBUILD_TESTING=OFF"
+					if (project.hasProperty("SFTP_CMAKE_PREFIX_PATH"))
+						arguments "-DCMAKE_PREFIX_PATH=" + project.property("SFTP_CMAKE_PREFIX_PATH")
+					abiFilters "arm64-v8a"
+				}
+				if (!project.hasProperty('SFTP_SYNC'))
+					abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
 			}
 		}
 	}

@@ -12273,3 +12273,159 @@ msgstr ","
 #~ "ein guter Arbeitstag. Muss daran denken, noch mehr Fledermaus-Guano und "
 #~ "schwarze Kerzen von Adria zu bestellen; Mein Vorrat geht ein langsam zur "
 #~ "Neige."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save synchronization"
+msgstr "Spielstand-Synchronisation"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save synchronization successful."
+msgstr "Spielstand-Synchronisation erfolgreich."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save sets are identical."
+msgstr "Die Spielstand-Sätze sind identisch."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save changes are pending."
+msgstr "Spielstand-Änderungen stehen noch aus."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save conflict. Neither version was overwritten."
+msgstr "Spielstand-Konflikt. Keine Version wurde überschrieben."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save synchronization cancelled."
+msgstr "Spielstand-Synchronisation abgebrochen."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Unable to read or write local save synchronization data."
+msgstr "Lokale Synchronisationsdaten konnten nicht gelesen oder geschrieben werden."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP connection or transfer failed."
+msgstr "SFTP-Verbindung oder Übertragung fehlgeschlagen."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SSH host key does not match. Connection refused."
+msgstr "Der SSH-Hostschlüssel stimmt nicht überein. Verbindung abgelehnt."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP authentication failed."
+msgstr "SFTP-Anmeldung fehlgeschlagen."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Check the SFTP settings and trusted host key."
+msgstr "Prüfe die SFTP-Einstellungen und den vertrauenswürdigen Hostschlüssel."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP directory locked or not writable."
+msgstr "SFTP-Verzeichnis gesperrt oder nicht beschreibbar."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Server snapshot failed integrity verification."
+msgstr "Die Integritätsprüfung des Server-Spielstands ist fehlgeschlagen."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save recovery required. See the synchronization documentation."
+msgstr "Spielstand-Wiederherstellung erforderlich. Siehe Synchronisationsdokumentation."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save synchronization failed."
+msgstr "Spielstand-Synchronisation fehlgeschlagen."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Synchronizing saves..."
+msgstr "Spielstände werden synchronisiert …"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Not synchronized in this session"
+msgstr "In dieser Sitzung noch nicht synchronisiert"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Never"
+msgstr "Nie"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP connection successful."
+msgstr "SFTP-Verbindung erfolgreich."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Enable save synchronization"
+msgstr "Synchronisation aktivieren"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP server"
+msgstr "SFTP-Server"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Port"
+msgstr "Port"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Username"
+msgstr "Benutzername"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Password / key passphrase"
+msgstr "Passwort / Passphrase"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Not set"
+msgstr "Nicht gesetzt"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Set"
+msgstr "Gesetzt"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SSH private key file"
+msgstr "Datei des privaten SSH-Schlüssels"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Server directory"
+msgstr "Serververzeichnis"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Trusted host key (SHA-256)"
+msgstr "Hostschlüssel (SHA-256)"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Automatically download"
+msgstr "Automatisch herunterladen"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Automatically upload"
+msgstr "Automatisch hochladen"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Test connection"
+msgstr "Verbindung testen"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Synchronize now"
+msgstr "Jetzt synchronisieren"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Last successful synchronization"
+msgstr "Letzte erfolgreiche Synchronisation"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Synchronization status"
+msgstr "Synchronisationsstatus"
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Conflicts stop automatic overwrites."
+msgstr "Konflikte verhindern automatisches Überschreiben."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Invalid SFTP port."
+msgstr "Ungültiger SFTP-Port."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Credential not saved securely. It is available for this session only."
+msgstr "Zugangsdaten konnten nicht sicher gespeichert werden. Sie gelten nur für diese Sitzung."
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "On"
+msgstr "An"

@@ -95,6 +95,7 @@
 #include "panels/spell_book.hpp"
 #include "panels/spell_list.hpp"
 #include "pfile.h"
+#include "save_sync/service.hpp"
 #include "plrmsg.h"
 #include "qol/chatlog.h"
 #include "qol/floatingnumbers.h"
@@ -979,8 +980,14 @@ void RunGameLoop(interface_mode uMsg)
 	demo::NotifyGameLoopEnd();
 
 	if (gbIsMultiplayer) {
+#ifdef DEVILUTIONX_SFTP_SYNC
+		const auto syncErrors = SaveWriter::ErrorCount();
+#endif
 		pfile_write_hero(/*writeGameData=*/false);
 		sfile_write_stash();
+#ifdef DEVILUTIONX_SFTP_SYNC
+		save_sync::OnSaveCompleted(syncErrors);
+#endif
 	}
 
 	PaletteFadeOut(8);

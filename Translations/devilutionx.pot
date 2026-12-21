@@ -10679,3 +10679,159 @@ msgstr ""
 #: Source/utils/format_int.cpp:28 Source/utils/format_int.cpp:64
 msgid ","
 msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save synchronization"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save synchronization successful."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save sets are identical."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save changes are pending."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save conflict. Neither version was overwritten."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save synchronization cancelled."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Unable to read or write local save synchronization data."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP connection or transfer failed."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SSH host key does not match. Connection refused."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP authentication failed."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Check the SFTP settings and trusted host key."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP directory locked or not writable."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Server snapshot failed integrity verification."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save recovery required. See the synchronization documentation."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Save synchronization failed."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Synchronizing saves..."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Not synchronized in this session"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Never"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP connection successful."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Enable save synchronization"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SFTP server"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Port"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Username"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Password / key passphrase"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Not set"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Set"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "SSH private key file"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Server directory"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Trusted host key (SHA-256)"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Automatically download"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Automatically upload"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Test connection"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Synchronize now"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Last successful synchronization"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Synchronization status"
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Conflicts stop automatic overwrites."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Invalid SFTP port."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "Credential not saved securely. It is available for this session only."
+msgstr ""
+
+#: Source/save_sync/service.cpp Source/save_sync/settings_ui.cpp
+msgid "On"
+msgstr ""
