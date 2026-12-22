@@ -109,7 +109,10 @@ void diablo_focus_unpause();
 bool PressEscKey();
 void DisableInputEventHandler(const SDL_Event &event, uint16_t modState);
 std::expected<void, std::string> LoadGameLevel(bool firstflag, lvl_entry lvldir);
-bool IsDiabloAlive(bool playSFX);
+/** @brief Whether defeating Diablo should trigger the original game ending. */
+bool ShouldEndGameOnDiabloDeath();
+/** @brief Whether player processing should be enabled when loading a game. */
+bool ShouldProcessPlayers(bool playSFX);
 void PrintScreen(SDL_Keycode vkey);
 
 /**

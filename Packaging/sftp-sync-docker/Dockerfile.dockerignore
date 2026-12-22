@@ -1,0 +1,7 @@
+**
+!sftp-sync-docker/
+!sftp-sync-docker/Dockerfile
+!sftp-sync-docker/run.sh
+!sftp-sync-docker/build-ssh.sh
+!windows/
+!windows/mingw-prep.sh

@@ -899,7 +899,7 @@ void RunGameLoop(interface_mode uMsg)
 	EventHandler previousHandler = SetEventHandler(GameEventHandler);
 	run_delta_info();
 	gbRunGame = true;
-	gbProcessPlayers = IsDiabloAlive(true);
+	gbProcessPlayers = ShouldProcessPlayers(true);
 	gbRunGameResult = true;
 
 	PrepareForFadeIn();
@@ -3646,9 +3646,15 @@ void diablo_color_cyc_logic()
 	}
 }
 
-bool IsDiabloAlive(bool playSFX)
+bool ShouldEndGameOnDiabloDeath()
 {
-	if (Quests[Q_DIABLO]._qactive == QUEST_DONE && !gbIsMultiplayer) {
+	// Keep multiplayer and demo playback/recording compatible with the original ending.
+	return gbIsMultiplayer || demo::IsRunning() || demo::IsRecording() || !*GetOptions().Gameplay.continueAfterDiablo;
+}
+
+bool ShouldProcessPlayers(bool playSFX)
+{
+	if (!gbIsMultiplayer && ShouldEndGameOnDiabloDeath() && Quests[Q_DIABLO]._qactive == QUEST_DONE) {
 		if (playSFX)
 			PlaySFX(SfxID::DiabloDeath);
 		return false;

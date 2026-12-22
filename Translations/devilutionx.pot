@@ -10999,3 +10999,11 @@ msgstr ""
 #: Source/save_sync/settings_ui.cpp
 msgid "Upload local saves"
 msgstr ""
+
+#: Source/options.cpp
+msgid "Continue After Diablo"
+msgstr ""
+
+#: Source/options.cpp
+msgid "Keep playing after defeating Diablo instead of ending the game. Singleplayer only."
+msgstr ""

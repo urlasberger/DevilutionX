@@ -17,6 +17,7 @@
 #include "game_mode.hpp"
 #include "options.h"
 #include "player.h"
+#include "tables/questdat.hpp"
 #include "utils/paths.h"
 
 using namespace devilution;
@@ -30,6 +31,62 @@ TEST(Diablo, diablo_pause_game_unpause)
 }
 
 namespace {
+
+class ContinueAfterDiablo : public testing::Test {
+protected:
+	void SetUp() override
+	{
+		gbIsMultiplayer = false;
+		Quests[Q_DIABLO]._qactive = QUEST_ACTIVE;
+		GetOptions().Gameplay.continueAfterDiablo.SetValue(false);
+	}
+
+	void TearDown() override
+	{
+		GetOptions().Gameplay.continueAfterDiablo.SetValue(originalOption_);
+		Quests[Q_DIABLO]._qactive = originalQuestState_;
+		gbIsMultiplayer = originalMultiplayer_;
+	}
+
+private:
+	const bool originalMultiplayer_ = gbIsMultiplayer;
+	const quest_state originalQuestState_ = Quests[Q_DIABLO]._qactive;
+	const bool originalOption_ = *GetOptions().Gameplay.continueAfterDiablo;
+};
+
+TEST_F(ContinueAfterDiablo, OptInByDefault)
+{
+	const GameplayOptions options;
+	EXPECT_FALSE(*options.continueAfterDiablo);
+	EXPECT_TRUE(ShouldEndGameOnDiabloDeath());
+}
+
+TEST_F(ContinueAfterDiablo, OriginalEndingWhenDisabled)
+{
+	EXPECT_TRUE(ShouldProcessPlayers(false));
+	Quests[Q_DIABLO]._qactive = QUEST_DONE;
+	EXPECT_TRUE(ShouldEndGameOnDiabloDeath());
+	EXPECT_FALSE(ShouldProcessPlayers(false));
+}
+
+TEST_F(ContinueAfterDiablo, CompletedSaveRemainsPlayableWhenEnabled)
+{
+	GetOptions().Gameplay.continueAfterDiablo.SetValue(true);
+	EXPECT_FALSE(ShouldEndGameOnDiabloDeath());
+	EXPECT_TRUE(ShouldProcessPlayers(false));
+	Quests[Q_DIABLO]._qactive = QUEST_DONE;
+	EXPECT_TRUE(ShouldProcessPlayers(false));
+	EXPECT_EQ(Quests[Q_DIABLO]._qactive, QUEST_DONE);
+}
+
+TEST_F(ContinueAfterDiablo, MultiplayerUnaffected)
+{
+	gbIsMultiplayer = true;
+	GetOptions().Gameplay.continueAfterDiablo.SetValue(true);
+	EXPECT_TRUE(ShouldEndGameOnDiabloDeath());
+	Quests[Q_DIABLO]._qactive = QUEST_DONE;
+	EXPECT_TRUE(ShouldProcessPlayers(false));
+}
 
 class GameSpeedBindings : public testing::Test {
 protected:

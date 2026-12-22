@@ -2713,7 +2713,7 @@ std::expected<void, std::string> LoadGame(bool firstflag)
 
 	SetUpMissileAnimationData();
 	RedoMissileFlags();
-	gbProcessPlayers = IsDiabloAlive(!firstflag);
+	gbProcessPlayers = ShouldProcessPlayers(!firstflag);
 
 	if (gbIsHellfireSaveGame != gbIsHellfire) {
 		SaveGame();

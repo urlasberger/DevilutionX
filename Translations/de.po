@@ -12593,3 +12593,11 @@ msgstr "Alle lokalen Spielstände einschließlich der gemeinsamen Truhe hochlade
 #: Source/save_sync/settings_ui.cpp
 msgid "Upload local saves"
 msgstr "Lokale Spielstände hochladen"
+
+#: Source/options.cpp
+msgid "Continue After Diablo"
+msgstr "Nach Diablo weiterspielen"
+
+#: Source/options.cpp
+msgid "Keep playing after defeating Diablo instead of ending the game. Singleplayer only."
+msgstr "Nach dem Sieg über Diablo weiterspielen, statt das Spiel zu beenden. Nur im Einzelspieler."
