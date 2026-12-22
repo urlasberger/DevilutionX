@@ -77,7 +77,7 @@ extern DVL_API_FOR_TEST Point MousePosition;
 
 extern bool gbRunGameResult;
 extern bool ReturnToMainMenu;
-extern bool gbProcessPlayers;
+extern DVL_API_FOR_TEST bool gbProcessPlayers;
 extern DVL_API_FOR_TEST bool gbLoadGame;
 extern bool cineflag;
 /* These are defined in fonts.h */
@@ -130,6 +130,6 @@ extern bool DebugDisableNetworkTimeout;
 /**
  * @brief Specifies what game logic step is currently executed
  */
-extern GameLogicStep gGameLogicStep;
+extern DVL_API_FOR_TEST GameLogicStep gGameLogicStep;
 
 } // namespace devilution

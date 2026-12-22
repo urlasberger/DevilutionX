@@ -15,6 +15,7 @@
 #include "controls/keymapper.hpp"
 #include "diablo.h"
 #include "game_mode.hpp"
+#include "monster.h"
 #include "options.h"
 #include "player.h"
 #include "tables/questdat.hpp"
@@ -86,6 +87,92 @@ TEST_F(ContinueAfterDiablo, MultiplayerUnaffected)
 	EXPECT_TRUE(ShouldEndGameOnDiabloDeath());
 	Quests[Q_DIABLO]._qactive = QUEST_DONE;
 	EXPECT_TRUE(ShouldProcessPlayers(false));
+}
+
+class ContinueAfterDiabloVictory : public ContinueAfterDiablo {
+protected:
+	void SetUp() override
+	{
+		ContinueAfterDiablo::SetUp();
+		GetOptions().Gameplay.continueAfterDiablo.SetValue(true);
+		Quests[Q_DIABLO]._qactive = QUEST_DONE;
+		leveltype = DTYPE_HELL;
+		ActiveMonsterCount = 1;
+		ActiveMonsters[0] = MonsterIndex;
+		LevelMonsterTypes[TypeIndex].type = MT_DIABLO;
+		monster_.levelType = TypeIndex;
+		monster_.mode = MonsterMode::Death;
+		monster_.isInvalid = false;
+	}
+
+	void TearDown() override
+	{
+		monster_.levelType = originalLevelType_;
+		monster_.mode = originalMode_;
+		monster_.isInvalid = originalInvalid_;
+		LevelMonsterTypes[TypeIndex].type = originalMonsterType_;
+		ActiveMonsters[0] = originalActiveMonster_;
+		ActiveMonsterCount = originalActiveCount_;
+		leveltype = originalDungeonType_;
+		PauseMode = originalPauseMode_;
+		gbProcessPlayers = originalProcessPlayers_;
+		gGameLogicStep = originalLogicStep_;
+		ContinueAfterDiablo::TearDown();
+	}
+
+	static constexpr unsigned MonsterIndex = MaxMonsters - 1;
+	static constexpr uint8_t TypeIndex = MaxLvlMTypes - 1;
+	Monster &monster_ = Monsters[MonsterIndex];
+
+private:
+	const uint8_t originalLevelType_ = monster_.levelType;
+	const MonsterMode originalMode_ = monster_.mode;
+	const bool originalInvalid_ = monster_.isInvalid;
+	const _monster_id originalMonsterType_ = LevelMonsterTypes[TypeIndex].type;
+	const unsigned originalActiveMonster_ = ActiveMonsters[0];
+	const size_t originalActiveCount_ = ActiveMonsterCount;
+	const dungeon_type originalDungeonType_ = leveltype;
+	const int originalPauseMode_ = PauseMode;
+	const bool originalProcessPlayers_ = gbProcessPlayers;
+	const GameLogicStep originalLogicStep_ = gGameLogicStep;
+};
+
+TEST_F(ContinueAfterDiabloVictory, OnlyPlaysForDyingDiablo)
+{
+	EXPECT_TRUE(IsDiabloVictorySequenceActive());
+	monster_.mode = MonsterMode::Stand;
+	EXPECT_FALSE(IsDiabloVictorySequenceActive());
+	monster_.mode = MonsterMode::Death;
+	monster_.isInvalid = true;
+	EXPECT_FALSE(IsDiabloVictorySequenceActive());
+}
+
+TEST_F(ContinueAfterDiabloVictory, CompletedSaveDoesNotReplayVictory)
+{
+	ActiveMonsterCount = 0;
+	EXPECT_FALSE(IsDiabloVictorySequenceActive());
+	EXPECT_FALSE(ProcessDiabloVictorySequence());
+	EXPECT_TRUE(ShouldProcessPlayers(false));
+}
+
+TEST_F(ContinueAfterDiabloVictory, VictorySequenceRespectsPause)
+{
+	PauseMode = 2;
+	gbProcessPlayers = true;
+	const int originalTicks = monster_.var1;
+	EXPECT_TRUE(ProcessDiabloVictorySequence());
+	EXPECT_FALSE(gbProcessPlayers);
+	EXPECT_EQ(monster_.var1, originalTicks);
+	EXPECT_TRUE(IsDiabloVictorySequenceActive());
+}
+
+TEST_F(ContinueAfterDiabloVictory, OriginalEndingDoesNotUseInGameSequence)
+{
+	GetOptions().Gameplay.continueAfterDiablo.SetValue(false);
+	EXPECT_FALSE(IsDiabloVictorySequenceActive());
+	GetOptions().Gameplay.continueAfterDiablo.SetValue(true);
+	gbIsMultiplayer = true;
+	EXPECT_FALSE(IsDiabloVictorySequenceActive());
 }
 
 class GameSpeedBindings : public testing::Test {

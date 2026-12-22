@@ -40,6 +40,7 @@
 #include "DiabloUI/diabloui.h"
 #include "controls/control_mode.hpp"
 #include "controls/keymapper.hpp"
+#include "controls/padmapper.hpp"
 #include "controls/plrctrls.h"
 #include "controls/remap_keyboard.h"
 #include "diablo.h"
@@ -235,7 +236,7 @@ void FreeGame()
 
 bool ProcessInput()
 {
-	if (PauseMode == 2) {
+	if (PauseMode == 2 || IsDiabloVictorySequenceActive()) {
 		return false;
 	}
 
@@ -755,6 +756,10 @@ void PrepareForFadeIn()
 
 void GameEventHandler(const SDL_Event &event, uint16_t modState)
 {
+	if (IsDiabloVictorySequenceActive()) {
+		DisableInputEventHandler(event, modState);
+		return;
+	}
 	[[maybe_unused]] const Options &options = GetOptions();
 	StaticVector<ControllerButtonEvent, 4> ctrlEvents = ToControllerButtonEvents(event);
 	for (const ControllerButtonEvent ctrlEvent : ctrlEvents) {
@@ -1549,14 +1554,30 @@ void UpdateMonsterLights()
 	}
 }
 
+bool ProcessInGameDiabloVictory()
+{
+	if (!IsDiabloVictorySequenceActive())
+		return false;
+
+	PadmapperReleaseAllActiveButtons();
+	ControllerActionHeld = GameActionType_NONE;
+	sgbMouseDown = CLICK_NONE;
+	LastPlayerAction = PlayerActionType::None;
+	return ProcessDiabloVictorySequence();
+}
+
 void GameLogic()
 {
+	if (ProcessInGameDiabloVictory())
+		return;
 	if (!ProcessInput()) {
 		return;
 	}
 	if (gbProcessPlayers) {
 		gGameLogicStep = GameLogicStep::ProcessPlayers;
 		ProcessPlayers();
+		if (ProcessInGameDiabloVictory())
+			return;
 	}
 	if (leveltype != DTYPE_TOWN) {
 		gGameLogicStep = GameLogicStep::ProcessMonsters;
@@ -1564,10 +1585,16 @@ void GameLogic()
 		if (!DebugInvisible)
 #endif
 			ProcessMonsters();
+		if (ProcessInGameDiabloVictory())
+			return;
 		gGameLogicStep = GameLogicStep::ProcessObjects;
 		ProcessObjects();
+		if (ProcessInGameDiabloVictory())
+			return;
 		gGameLogicStep = GameLogicStep::ProcessMissiles;
 		ProcessMissiles();
+		if (ProcessInGameDiabloVictory())
+			return;
 		gGameLogicStep = GameLogicStep::ProcessItems;
 		ProcessItems();
 		ProcessLightList();
