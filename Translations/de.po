@@ -12609,3 +12609,11 @@ msgstr "Diablo besiegt"
 #: Source/diablo.cpp
 msgid "This game is complete. Enable Continue After Diablo in Settings > Gameplay to continue, or start a new game with your character."
 msgstr "Dieses Spiel ist abgeschlossen. Aktiviere unter Einstellungen > Spiel „Nach Diablo weiterspielen“, um fortzufahren, oder starte ein neues Spiel mit deinem Charakter."
+
+#: Source/options.cpp
+msgid "Run Outside Combat"
+msgstr "Schneller laufen außerhalb des Kampfes"
+
+#: Source/options.cpp
+msgid "Move faster in dungeons when no monsters are visible nearby and you are not in combat. Singleplayer only."
+msgstr "In Dungeons schneller laufen, solange keine Monster in der Nähe sichtbar sind und du nicht im Kampf bist. Nur im Einzelspieler."
