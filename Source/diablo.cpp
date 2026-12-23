@@ -26,6 +26,7 @@
 
 #include <config.h>
 
+#include "DiabloUI/selok.h"
 #include "DiabloUI/selstart.h"
 #include "appfat.h"
 #include "automap.h"
@@ -180,6 +181,7 @@ constexpr int GameSpeedStep = 5;
 std::optional<decltype(SDL_GetTicks())> GameSpeedChangedAt;
 
 bool gbGameLoopStartup;
+bool completedGameLoadRejected;
 bool forceSpawn;
 bool forceDiablo;
 int sgnTimeoutCurs;
@@ -900,6 +902,14 @@ void RunGameLoop(interface_mode uMsg)
 
 	nthread_ignore_mutex(true);
 	StartGame(uMsg);
+	if (uMsg == WM_DIABLOADGAME && RejectCompletedGameLoad()) {
+		// The save is intact, but entering the game would leave the player frozen.
+		// Tear down the loaded game before displaying the notice in the menu.
+		nthread_ignore_mutex(false);
+		demo::NotifyGameLoopEnd();
+		FreeGame();
+		return;
+	}
 	assert(HeadlessMode || ghMainWnd);
 	EventHandler previousHandler = SetEventHandler(GameEventHandler);
 	run_delta_info();
@@ -939,7 +949,7 @@ void RunGameLoop(interface_mode uMsg)
 
 		SDL_Event event;
 		uint16_t modState;
-		while (FetchMessage(&event, &modState)) {
+		while (!completedGameLoadRejected && FetchMessage(&event, &modState)) {
 			if (event.type == SDL_EVENT_QUIT) {
 				gbRunGameResult = false;
 				gbRunGame = false;
@@ -2808,6 +2818,7 @@ bool StartGame(bool bNewGame, bool bSinglePlayer)
 {
 	gbSelectProvider = true;
 	ReturnToMainMenu = false;
+	completedGameLoadRejected = false;
 
 	do {
 		gbLoadGame = false;
@@ -2859,6 +2870,14 @@ bool StartGame(bool bNewGame, bool bSinglePlayer)
 				UiDestroy();
 		}
 #endif
+		if (completedGameLoadRejected) {
+			completedGameLoadRejected = false;
+			if (!HeadlessMode) {
+				UiSelOkDialog(_("Diablo defeated").data(), _("This game is complete. Enable Continue After Diablo in Settings > Gameplay to continue, or start a new game with your character.").data(), false);
+				UiInitList_clear();
+			}
+			break;
+		}
 		if (ReturnToMainMenu)
 			return true;
 	} while (gbRunGameResult);
@@ -3677,6 +3696,23 @@ bool ShouldEndGameOnDiabloDeath()
 {
 	// Keep multiplayer and demo playback/recording compatible with the original ending.
 	return gbIsMultiplayer || demo::IsRunning() || demo::IsRecording() || !*GetOptions().Gameplay.continueAfterDiablo;
+}
+
+bool CompletedSaveRequiresContinuation()
+{
+	return !gbIsMultiplayer && !demo::IsRunning() && !demo::IsRecording()
+	    && !*GetOptions().Gameplay.continueAfterDiablo && Quests[Q_DIABLO]._qactive == QUEST_DONE;
+}
+
+bool RejectCompletedGameLoad()
+{
+	if (!CompletedSaveRequiresContinuation())
+		return false;
+
+	completedGameLoadRejected = true;
+	gbRunGame = false;
+	gbRunGameResult = true;
+	return true;
 }
 
 bool ShouldProcessPlayers(bool playSFX)

@@ -65,9 +65,11 @@ TEST_F(ContinueAfterDiablo, OptInByDefault)
 TEST_F(ContinueAfterDiablo, OriginalEndingWhenDisabled)
 {
 	EXPECT_TRUE(ShouldProcessPlayers(false));
+	EXPECT_FALSE(CompletedSaveRequiresContinuation());
 	Quests[Q_DIABLO]._qactive = QUEST_DONE;
 	EXPECT_TRUE(ShouldEndGameOnDiabloDeath());
 	EXPECT_FALSE(ShouldProcessPlayers(false));
+	EXPECT_TRUE(CompletedSaveRequiresContinuation());
 }
 
 TEST_F(ContinueAfterDiablo, CompletedSaveRemainsPlayableWhenEnabled)
@@ -77,6 +79,7 @@ TEST_F(ContinueAfterDiablo, CompletedSaveRemainsPlayableWhenEnabled)
 	EXPECT_TRUE(ShouldProcessPlayers(false));
 	Quests[Q_DIABLO]._qactive = QUEST_DONE;
 	EXPECT_TRUE(ShouldProcessPlayers(false));
+	EXPECT_FALSE(CompletedSaveRequiresContinuation());
 	EXPECT_EQ(Quests[Q_DIABLO]._qactive, QUEST_DONE);
 }
 
@@ -87,6 +90,9 @@ TEST_F(ContinueAfterDiablo, MultiplayerUnaffected)
 	EXPECT_TRUE(ShouldEndGameOnDiabloDeath());
 	Quests[Q_DIABLO]._qactive = QUEST_DONE;
 	EXPECT_TRUE(ShouldProcessPlayers(false));
+	EXPECT_FALSE(CompletedSaveRequiresContinuation());
+	GetOptions().Gameplay.continueAfterDiablo.SetValue(false);
+	EXPECT_FALSE(CompletedSaveRequiresContinuation());
 }
 
 class ContinueAfterDiabloVictory : public ContinueAfterDiablo {

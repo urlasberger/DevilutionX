@@ -113,6 +113,10 @@ std::expected<void, std::string> LoadGameLevel(bool firstflag, lvl_entry lvldir)
 bool ShouldEndGameOnDiabloDeath();
 /** @brief Whether player processing should be enabled when loading a game. */
 bool ShouldProcessPlayers(bool playSFX);
+/** @brief Whether a completed singleplayer save needs the continuation option enabled. */
+bool CompletedSaveRequiresContinuation();
+/** @brief Exit the rejected load without saving and request a notice in the main menu. */
+bool RejectCompletedGameLoad();
 void PrintScreen(SDL_Keycode vkey);
 
 /**
